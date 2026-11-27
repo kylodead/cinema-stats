@@ -1,0 +1,61 @@
+name: Actualizar Cinema Stats
+
+on:
+  push:
+    branches: [main]
+    paths: ['inbox/**', 'cinema-stats-github/public/**', 'cinema-stats-github/scripts/**', '.github/workflows/**']
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: actualizar
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Recoger lo enviado por el marcador
+        run: |
+          mkdir -p cinema-stats-github/inbox
+          if ls inbox/*.json >/dev/null 2>&1; then mv inbox/*.json cinema-stats-github/inbox/; fi
+
+      - name: Preparar datos
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: node cinema-stats-github/scripts/build.mjs
+
+      - name: Guardar caché
+        run: |
+          git config user.name "cinema-stats-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A cinema-stats-github/store cinema-stats-github/inbox
+          [ -d inbox ] && git add -A inbox
+          if ! git diff --cached --quiet; then
+            git commit -m "Datos $(date +'%Y-%m-%d %H:%M')"
+            git pull --rebase
+            git push
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: cinema-stats-github/public
+      - id: deploy
+        uses: actions/deploy-pages@v4
