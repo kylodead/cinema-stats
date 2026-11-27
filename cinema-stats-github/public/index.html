@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cinema Stats</title>
+  <meta name="description" content="Tus estadísticas de cine de IMDb, estilo Wrapped.">
+  <meta name="theme-color" content="#0a0a0f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Cinema Stats">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://image.tmdb.org" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <img class="topbar-logo" src="icons/icon.svg" alt="" width="34" height="34">
+    <div class="topbar-text">
+      <h1>Cinema Stats</h1>
+      <p id="updated">Cargando…</p>
+    </div>
+  </header>
+
+  <div class="period" id="period"></div>
+  <main id="view" class="view" aria-live="polite">
+    <div class="loading"><div class="reel"></div></div>
+  </main>
+
+  <nav class="tabbar" role="tablist">
+    <button role="tab" data-tab="month" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" class="fill"/></svg>
+      <span>Este mes</span>
+    </button>
+    <button role="tab" data-tab="year" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M9.33 20V6M14.67 20v-7M20 20V4"/></svg>
+      <span>Este año</span>
+    </button>
+    <button role="tab" data-tab="all" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c-2-2.67-4-4-6-4a4 4 0 0 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"/></svg>
+      <span>Desde siempre</span>
+    </button>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>
