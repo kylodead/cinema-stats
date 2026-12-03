@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marcador Cinema Stats</title>
+<style>
+:root{--bg:#0a0a0f;--s:#15151d;--t:#f6f4ef;--m:#9b99a8;--g:#ffc94a}
+body{margin:0 auto;background:var(--bg);color:var(--t);font:16px/1.5 -apple-system,system-ui,sans-serif;padding:28px 18px;max-width:640px}
+h1{font-size:26px;margin:0 0 6px} h2{font-size:18px;margin:28px 0 8px} p,li{color:#d9d7e0} small{color:var(--m)}
+input,textarea{width:100%;box-sizing:border-box;background:var(--s);color:var(--t);border:1px solid #2a2a35;border-radius:12px;padding:12px;font:14px ui-monospace,monospace}
+textarea{height:110px;font-size:12px}
+button{margin-top:10px;padding:11px 16px;border-radius:12px;border:0;background:var(--g);font-weight:800;font-size:15px}
+.bm{display:inline-block;margin:10px 0;padding:14px 20px;border-radius:14px;background:linear-gradient(135deg,#ff8a3d,#ff3d77 50%,#7b5cff);color:#fff;font-weight:800;text-decoration:none;font-size:17px}
+#out{display:none} ol{padding-left:20px} label{display:block;margin:14px 0 6px;font-weight:700}
+</style></head><body>
+<h1>🎬 Marcador «Enviar a Cinema Stats»</h1>
+<p>Con tu página de valoraciones de IMDb abierta, pulsas el marcador y tus 250 últimas valoraciones llegan a Cinema Stats en 2-3 minutos. Funciona en el Mac y en el iPhone.</p>
+
+<h2>1. Crea el marcador</h2>
+<label for="tok">Token de GitHub (el que creaste para Cinema Stats)</label>
+<input id="tok" placeholder="github_pat_…" autocomplete="off">
+<label for="repo">Repositorio</label>
+<input id="repo" value="kylodead/cinema-stats">
+<button id="gen">Crear marcador</button>
+<p><small>El token se queda en el marcador de tu navegador: esta página no lo envía a ningún sitio.</small></p>
+
+<div id="out">
+<h2>2a. En el Mac</h2>
+<p>Arrastra este botón a la barra de favoritos de Safari o Chrome:</p>
+<a class="bm" id="bm" href="#">🎬 Enviar a Cinema Stats</a>
+<p><small>Si usas Safari con iCloud, el favorito aparecerá también en el iPhone.</small></p>
+<h2>2b. En el iPhone (si no te llega por iCloud)</h2>
+<ol>
+<li>Copia el código de abajo y mándatelo al iPhone (AirDrop, Notas…).</li>
+<li>En Safari, añade cualquier página a Favoritos y llámalo «Enviar a Cinema Stats».</li>
+<li>Favoritos → Editar → toca ese favorito y pega el código en la dirección.</li>
+</ol>
+<textarea id="code" readonly></textarea>
+<button id="copy">Copiar código</button>
+</div>
+
+<h2>Cómo se usa</h2>
+<ol>
+<li>Valora en IMDb como siempre.</li>
+<li>Abre <a style="color:var(--g)" href="https://www.imdb.com/es-es/user/p.q5hybfc37jxlay42nlojlsozvq/ratings/">tu página de valoraciones</a> y espera a que cargue.</li>
+<li>Pulsa el marcador. A los 2-3 minutos, Cinema Stats ya lo tiene.</li>
+</ol>
+<script>
+const CODE = "(async()=>{if(!/imdb\\.com/.test(location.host)||!/\\/ratings/.test(location.pathname))return void(confirm(\"Abre primero tu p\u00e1gina de valoraciones de IMDb y vuelve a pulsar el marcador. \u00bfIr ahora?\")&&(location.href=\"https://www.imdb.com/es-es/user/p.q5hybfc37jxlay42nlojlsozvq/ratings/\"));const e={ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,sept:9,set:9,oct:10,nov:11,dic:12,jan:1,apr:4,aug:8,dec:12},t=t=>{const a=String(t).toLowerCase().match(/(\\d{1,2})\\s+([a-z\u00e9]+)\\.?\\s+(\\d{4})/);if(!a)return null;const r=e[a[2].slice(0,4)]||e[a[2].slice(0,3)];return r?`${a[3]}-${String(r).padStart(2,\"0\")}-${String(a[1]).padStart(2,\"0\")}`:null},a={};try{const e=JSON.parse(document.getElementById(\"__NEXT_DATA__\").textContent);for(const t of e.props.pageProps.mainColumnData.advancedTitleSearch.edges)a[t.node.title.id]=t.node.title}catch(e){}const r={movie:\"film\",tvMovie:\"film\",video:\"film\",short:\"short\",tvShort:\"short\",tvSeries:\"series\",tvMiniSeries:\"series\",tvEpisode:\"series\",tvSpecial:\"series\",musicVideo:\"music\"},n=[];for(const e of document.querySelectorAll(\"li.ipc-metadata-list-summary-item\")){const o=e.querySelector('a[href*=\"/title/tt\"]'),i=o&&(o.getAttribute(\"href\").match(/tt\\d+/)||[])[0],s=[...e.querySelectorAll(\"[aria-label]\")].find((e=>/usuario|user rating/i.test(e.getAttribute(\"aria-label\")))),l=s&&Number((s.getAttribute(\"aria-label\").match(/(\\d+)\\s*$/)||[])[1]),c=[...e.querySelectorAll(\"div,span\")].find((e=>!e.children.length&&/^(Calificado el|Rated on)/i.test(e.textContent.trim()))),d=c&&t(c.textContent);if(!i||!l||!d)continue;const u=a[i]||{},m=u.titleType?.id||null;n.push({c:i,r:l,d:d,t:u.titleText?.text||e.querySelector(\"h3,h4\")?.textContent.replace(/^\\d+\\.\\s*/,\"\")||i,ty:m,k:r[m]||\"other\",y:u.releaseYear?.year??null,rt:u.runtime?.seconds?Math.round(u.runtime.seconds/60):null,ir:u.ratingsSummary?.aggregateRating??null,v:u.ratingsSummary?.voteCount??null,g:(u.titleGenres?.genres||[]).map((e=>e.genre?.text)).filter(Boolean),gid:[],po:u.primaryImage?.url||null,dn:[]})}if(!n.length)return void alert(\"No he encontrado valoraciones en esta p\u00e1gina. Espera a que cargue del todo y vuelve a pulsar.\");const o=(new TextEncoder).encode(JSON.stringify({cinemaStats:1,items:n}));let i=\"\";for(let e=0;e<o.length;e+=8192)i+=String.fromCharCode.apply(null,o.subarray(e,e+8192));try{const e=await fetch(`https://api.github.com/repos/__REPO__/contents/inbox/${Date.now()}.json`,{method:\"PUT\",headers:{authorization:\"Bearer __TOKEN__\",accept:\"application/vnd.github+json\"},body:JSON.stringify({message:`Marcador: ${n.length} valoraciones`,content:btoa(i)})});if(!e.ok)throw new Error(`GitHub respondi\u00f3 ${e.status}`);alert(`\u2705 Cinema Stats: ${n.length} valoraciones enviadas. La app se actualizar\u00e1 en 2-3 minutos.`)}catch(e){alert(`\u274c No se han podido enviar: ${e.message}. Revisa el token del marcador.`)}})();";
+document.getElementById('gen').onclick = () => {
+  const tok = document.getElementById('tok').value.trim(), repo = document.getElementById('repo').value.trim();
+  if (!/^(github_pat_|ghp_)/.test(tok)) { alert('Pega el token de GitHub (empieza por github_pat_)'); return; }
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { alert('El repositorio debe ser usuario/nombre'); return; }
+  const bm = 'javascript:' + CODE.replace('__TOKEN__', tok).replace('__REPO__', repo);
+  document.getElementById('bm').href = bm;
+  document.getElementById('code').value = bm;
+  document.getElementById('out').style.display = 'block';
+};
+document.getElementById('copy').onclick = e => navigator.clipboard.writeText(document.getElementById('code').value).then(() => e.target.textContent = '¡Copiado!');
+</script>
+</body></html>
