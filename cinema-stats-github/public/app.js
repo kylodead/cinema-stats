@@ -7,9 +7,8 @@
   const MONTHS_S = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
   const KINDS = [['film', 'Películas', 'película', 'películas'], ['series', 'Series', 'serie', 'series'], ['short', 'Cortos', 'corto', 'cortos'], ['music', 'Videoclips', 'videoclip', 'videoclips'], ['other', 'Otros', 'otro', 'otros']];
-  // Series: episodios × duración, pero como mucho 25 h por serie (si no, una serie de 50 temporadas lo tapa todo)
-  const SERIES_CAP = 1500;
-  const mins = t => Math.min(t.m ?? t.rt ?? 0, t.ne ? SERIES_CAP : Infinity);
+  // Una serie cuenta como 1 título (para géneros, actores y directores), pero no suma minutos vistos
+  const mins = t => t.k === 'series' ? 0 : (t.rt ?? 0);
   const plural = (n, s, p) => `${fmt(n)} ${n === 1 ? s : p}`;
   const regionName = safeDN('region');
   const langName = safeDN('language');
@@ -19,10 +18,11 @@
   const periodEl = $('#period');
 
   let DB = null;
-  const state = { tab: 'month', month: null, year: null, gender: 'all', topKind: 'all', starSort: 'min', dirSort: 'min', starScope: 'cine', dirScope: 'cine' };
+  const state = { tab: 'month', month: null, year: null, gender: 'all', topKind: 'all', starSort: 'min', dirSort: 'min', starScope: 'cine', dirScope: 'cine', starMore: false, dirMore: false };
   let bounds = {};
 
   // ---------- utilidades ----------
+  const norm = s => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
   function safeDN(type) { try { return new Intl.DisplayNames(['es'], { type }); } catch { return { of: x => x }; } }
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = n => Math.round(n).toLocaleString('es-ES');
@@ -75,6 +75,9 @@
 
   function setData(data) {
     DB = data;
+    // cada vez que has vuelto a ver algo cuenta como un visionado más, con su fecha y su nota
+    DB.count = DB.titles.length;
+    DB.titles = DB.titles.flatMap(t => [t, ...(t.h || []).map(([d, r]) => ({ ...t, d, r }))]).sort((a, b) => b.d.localeCompare(a.d));
     // nombre → foto para directores (los nombres del CSV)
     DB.photoByName = {};
     DB.idByName = {};
@@ -94,7 +97,7 @@
     if (!state.month) { state.month = curMonth; state.year = today.getFullYear(); }
 
     const gen = new Date(DB.generated);
-    $('#updated').textContent = `${fmt(DB.titles.length)} títulos · actualizado ${gen.getDate()} ${MONTHS_S[gen.getMonth()]}`
+    $('#updated').textContent = `${fmt(DB.count)} títulos · actualizado ${gen.getDate()} ${MONTHS_S[gen.getMonth()]}`
       + (DB.error ? ` · ${DB.error}` : '');
   }
 
@@ -137,6 +140,8 @@
   view.addEventListener('click', e => {
     const pe = e.target.closest('[data-person]');
     if (pe) { openPerson(pe.dataset.person); return; }
+    const mo = e.target.closest('[data-more]');
+    if (mo) { state[mo.dataset.more] = !state[mo.dataset.more]; render(true); return; }
     const sc = e.target.closest('[data-scope]');
     if (sc) { state[sc.dataset.scopefor] = sc.dataset.scope; render(true); return; }
     const ss = e.target.closest('[data-ssort]');
@@ -212,7 +217,7 @@
         const seen = new Set();
         for (const id of t.ca) {
           const [name, img, g] = DB.people[id] || ['?', null, 0];
-          const key = name.toLowerCase();
+          const key = norm(name);
           if (seen.has(key)) continue;
           seen.add(key);
           const e = pm.get(key) || { id: null, name, img: null, g: 0, min: 0, n: 0, r: 0, best: null, ts: [] };
@@ -230,10 +235,10 @@
       for (const t of sub) {
         const names = t.dn.length ? t.dn : (t.di || []).map(id => DB.people[id]?.[0]).filter(Boolean);
         for (const n of names) {
-          const e = dm.get(n) || { name: n, n: 0, min: 0, r: 0, ts: [], best: null };
+          const e = dm.get(norm(n)) || { name: n, n: 0, min: 0, r: 0, ts: [], best: null };
           e.n++; e.min += mins(t); e.r += t.r; e.ts.push(t);
           if (!e.best || t.r > e.best.r) e.best = t;
-          dm.set(n, e);
+          dm.set(norm(n), e);
         }
       }
       S.directorsBy[sc] = [...dm.values()].map(e => ({ ...e, id: DB.idByName[e.name] || null, img: DB.photoByName[e.name] || null, avg: e.r / e.n }));
@@ -241,8 +246,9 @@
 
     // mejores / peores
     const byBest = (a, b) => b.r - a.r || (b.ir || 0) - (a.ir || 0) || b.d.localeCompare(a.d);
-    S.top = { all: [...list].sort(byBest).slice(0, 5) };
-    for (const [k] of KINDS) S.top[k] = list.filter(t => t.k === k).sort(byBest).slice(0, 5);
+    const once = a => [...new Map(a.map(t => [t.c, t]).reverse()).values()].sort(byBest);
+    S.top = { all: once([...list].sort(byBest)).slice(0, 5) };
+    for (const [k] of KINDS) S.top[k] = once(list.filter(t => t.k === k).sort(byBest)).slice(0, 5);
     S.worst = [...films].sort((a, b) => a.r - b.r || (a.ir || 10) - (b.ir || 10))[0] || null;
 
     // opiniones impopulares (con un mínimo de votos para que sea "opinión de la mayoría")
@@ -315,7 +321,9 @@
          <button class="nav-btn" data-shift="1" aria-label="Siguiente" ${P.next ? '' : 'disabled'}>${P.arrow('M9 5l7 7-7 7')}</button>`;
 
     REG.clear();
-    const list = DB.titles.filter(P.filter);
+    // una serie es siempre 1 título dentro del periodo, aunque la hayas puntuado varias veces
+    const seenSeries = new Set();
+    const list = DB.titles.filter(P.filter).filter(t => t.k !== 'series' || (!seenSeries.has(t.c) && seenSeries.add(t.c)));
     const S = compute(list);
     const y = window.scrollY;
 
@@ -328,7 +336,7 @@
       DB.error ? `<section class="card"><b>⚠️ ${esc(DB.error)}</b></section>` : '',
       hero(S, P), genres(S), stars(S), top(S), directors(S), verdict(S),
       highlights(S), distribution(S), activity(S, P), decades(S), world(S), trivia(S, P),
-      `<p class="foot">${'Datos de tus valoraciones de IMDb'}${DB.excluded ? ` · sin ${fmt(DB.excluded)} programas de TV (tertulias, late nights, realities)` : ''}${DB.tmdb ? '' : ''}</p>`,
+      `<p class="foot">${'Datos de tus valoraciones de IMDb · Information courtesy of IMDb (https://www.imdb.com). Used with permission.'}${DB.excluded ? ` · sin ${fmt(DB.excluded)} programas de TV (tertulias, late nights, realities)` : ''}${DB.tmdb ? '' : ''}</p>`,
     ];
     view.innerHTML = parts.filter(Boolean).join('');
     if (keepScroll) window.scrollTo(0, y);
@@ -441,15 +449,16 @@
     document.body.style.overflow = 'hidden';
   }
 
-  const sortSeg = (attr, cur) => `<div class="seg">${SORTS.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
+  const moreBtn = (key, n) => n > 5 ? `<div class="tabs-line"><button data-more="${key}" aria-pressed="${state[key]}">${state[key] ? 'Ver menos' : 'Ver más'}</button></div>` : '';
+  const sortSeg = (attr, cur, scope) => `<div class="seg">${SORTS.filter(([k]) => scope !== 'series' || k !== 'min').map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
   function personLine(p, mode) {
     if (mode === 'avg') return `media ${fmt1(p.avg)} · ${plural(p.n, 'título', 'títulos')}`;
-    if (mode === 'n') return `${plural(p.n, 'título', 'títulos')} · ${hours(p.min)}`;
+    if (mode === 'n' || !p.min) return `${plural(p.n, 'título', 'títulos')}${p.min ? ` · ${hours(p.min)}` : ''}`;
     return `${hours(p.min)} · ${plural(p.n, 'título', 'títulos')}`;
   }
   function personAmt(p, mode) {
     if (mode === 'avg') return `${fmt1(p.avg)}<small>${plural(p.n, 'título', 'títulos')}</small>`;
-    if (mode === 'n') return `${fmt(p.n)}<small>${hours(p.min)}</small>`;
+    if (mode === 'n' || !p.min) return `${fmt(p.n)}<small>${p.min ? hours(p.min) : p.n === 1 ? 'título' : 'títulos'}</small>`;
     return `${hours(p.min)}<small>${plural(p.n, 'título', 'títulos')}</small>`;
   }
   function kicker(mode, top) {
@@ -461,30 +470,34 @@
     if (!DB.tmdb) {
       return `<section class="card"><h3>⭐ Tus estrellas</h3><p class="note" style="margin:0">Falta la clave de TMDB para ver actores y actrices con sus fotos.</p></section>`;
     }
-    const mode = state.starSort;
+    const mode = state.starScope === 'series' && state.starSort === 'min' ? 'n' : state.starSort;
     const base = S.peopleBy[state.starScope];
     const filt = state.gender === 'm' ? base.filter(p => p.g === 2) : state.gender === 'f' ? base.filter(p => p.g === 1) : base;
-    const top = rankPeople(filt, mode).slice(0, 5);
+    const ranked = rankPeople(filt, mode);
+    const top = ranked.slice(0, state.starMore ? 25 : 5);
     const gseg = [['all', 'Todos'], ['m', 'Actores'], ['f', 'Actrices']]
       .map(([k, l]) => `<button data-gender="${k}" aria-pressed="${state.gender === k}">${l}</button>`).join('');
     return `<section class="card">
       <h3>⭐ Tus estrellas <span class="kicker">${kicker(mode, top)}</span></h3>
       ${scopeSeg('starScope')}
-      ${sortSeg('ssort', mode)}
+      ${sortSeg('ssort', mode, state.starScope)}
       <div class="seg seg-sub">${gseg}</div>
       ${top.length ? podium(top, p => personLine(p, mode)) + rankList(top.slice(3), 4, p => personAmt(p, mode))
         : '<p class="note">Sin datos de reparto en este periodo.</p>'}
+      ${moreBtn('starMore', ranked.length)}
     </section>`;
   }
 
   function directors(S) {
-    const mode = state.dirSort;
-    const top = rankPeople(S.directorsBy[state.dirScope], mode).slice(0, 5);
+    const mode = state.dirScope === 'series' && state.dirSort === 'min' ? 'n' : state.dirSort;
+    const ranked = rankPeople(S.directorsBy[state.dirScope], mode);
+    const top = ranked.slice(0, state.dirMore ? 25 : 5);
     return `<section class="card">
       <h3>🎬 Directores <span class="kicker">${kicker(mode, top)}</span></h3>
       ${scopeSeg('dirScope')}
-      ${sortSeg('dsort', mode)}
+      ${sortSeg('dsort', mode, state.dirScope)}
       ${top.length ? podium(top, p => personLine(p, mode)) + rankList(top.slice(3), 4, p => personAmt(p, mode)) : '<p class="note">Sin datos en este periodo.</p>'}
+      ${moreBtn('dirMore', ranked.length)}
     </section>`;
   }
 

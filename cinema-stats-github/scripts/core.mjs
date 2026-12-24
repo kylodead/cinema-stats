@@ -1,7 +1,10 @@
+import fs from 'node:fs';
 // Cinema Stats — lógica de datos (se ejecuta en GitHub Actions).
 // Valoraciones: lo guardado + lo que envía el marcador desde tu página de IMDb + el CSV de GitHub
 // (y la consulta directa a IMDb, si algún día deja de bloquearla).
 // Fichas: IMDb si responde; si no, TMDB (pósters, reparto con fotos, dirección, países, tipo de serie).
+
+import { updateCredits } from './imdb-datasets.mjs';
 
 export const CSV_URL = process.env.RATINGS_CSV_URL
   || 'https://raw.githubusercontent.com/kylodead/myfilmfest/main/data/ratings.csv';
@@ -15,8 +18,6 @@ const isToken = k => k.startsWith('eyJ') || k.length > 60;
 const LANG = process.env.TMDB_LANGUAGE || 'es-ES';
 export const HAS_TMDB = CANDIDATES.length > 0;
 const CACHE_VERSION = 2;
-const CAST_LIMIT = 15;          // reparto que cuenta en películas y series
-const CAST_LIMIT_SHORT = 30;    // en cortos (≤45 min) cuenta todo el reparto
 const ENTRY_V = 3;              // versión de cada ficha: las más antiguas se vuelven a pedir
 const MISS_RETRY_DAYS = 30;
 const CONCURRENCY = 10;
@@ -104,7 +105,7 @@ async function enrich(imdbId) {
       po: d.poster_path || m.poster_path || null,
       co: (d.production_countries || []).map(c => c.iso_3166_1),
       la: d.original_language || m.original_language || null,
-      cast: (d.credits?.cast || []).sort((a, b) => a.order - b.order).slice(0, (d.runtime && d.runtime <= 45) ? CAST_LIMIT_SHORT : CAST_LIMIT).map(person),
+      cast: (d.credits?.cast || []).sort((a, b) => a.order - b.order).map(person),
       dir: crew.filter(c => c.job === 'Director').map(person),
     };
   }
@@ -120,7 +121,7 @@ async function enrich(imdbId) {
       po: d.poster_path || t?.poster_path || null,
       co: d.origin_country || t?.origin_country || [],
       la: d.original_language || t?.original_language || null,
-      cast: (d.aggregate_credits?.cast || []).slice(0, CAST_LIMIT).map(person),
+      cast: (d.aggregate_credits?.cast || []).map(person),
       dir: (d.created_by || []).map(person),
     };
   }
@@ -341,7 +342,7 @@ async function tmdbTvType(imdbId) {
 }
 
 // ¿Hay que (re)consultar esta ficha?
-const ENRICH_V = 4;
+const ENRICH_V = 5;
 function needsFetch(e, now, kind) {
   if (!e) return true;
   if ((e.v || 0) < ENRICH_V) return true;
@@ -363,6 +364,17 @@ function isTvProgram(R, E) {
   return false;
 }
 
+// Volver a puntuar algo otro día = otro visionado. Se guardan los anteriores en h: [[fecha, nota]].
+// (Un cambio en 2 días o menos se toma como corrección de la nota.)
+const days = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+export function viewings(current, ...others) {
+  const out = [];
+  for (const [d, r] of others.flat().filter(Boolean).sort((a, b) => b[0].localeCompare(a[0]))) {
+    if (days(d, current) > 2 && out.every(([o]) => days(d, o) > 2)) out.push([d, r]);
+  }
+  return out;
+}
+
 // ================== importación desde el marcador ==================
 // El marcador «Enviar a Cinema Stats» manda lo que ve en tu página de valoraciones de IMDb.
 export async function importRatings(store, items) {
@@ -373,6 +385,7 @@ export async function importRatings(store, items) {
     const prev = st.items[x.c];
     const item = { ...(prev || {}), ...x, po: shortImg(x.po) || prev?.po || null, gid: prev?.gid?.length ? prev.gid : (x.gid || []) };
     if (!prev || prev.r !== item.r || prev.d !== item.d) nuevas++;
+    if (prev) item.h = viewings(item.d, prev.h || [], [[prev.d, prev.r]]);
     st.items[x.c] = item;
   }
   if (!st.lastFull) st.lastFull = Date.now(); // con lo guardado + lo importado ya no hace falta el CSV
@@ -414,7 +427,11 @@ export async function refresh(store, { budgetMs = 6000 } = {}) {
         for (const r of parseCSV((await res.text()).replace(/^\uFEFF/, '')).filter(r => r.Const && r['Your Rating'])) {
           const x = fromCsvRow(r), prev = byId.get(x.c);
           if (!prev) { byId.set(x.c, x); added++; }
-          else if (blocked && (prev.r !== x.r || prev.d !== x.d)) { byId.set(x.c, { ...prev, r: x.r, d: x.d }); added++; }
+          else if (x.d > prev.d) { byId.set(x.c, { ...prev, r: x.r, d: x.d, h: viewings(x.d, prev.h || [], [[prev.d, prev.r]]) }); added++; }
+          else {
+            const h = viewings(prev.d, prev.h || [], [[x.d, x.r]]);
+            if (h.length !== (prev.h || []).length) { byId.set(x.c, { ...prev, h }); added++; }
+          }
         }
         source = imdbRows.length ? 'mixto' : 'csv';
       }
@@ -459,13 +476,20 @@ export async function refresh(store, { budgetMs = 6000 } = {}) {
         const id = queue[i++];
         try {
           const prev = cache[id]?.d;
-          if (prev && prev.src === 'imdb') {
+          if (prev && prev.src === 'imdb' && (cache[id].v || 0) >= ENRICH_V) {
             // ficha de IMDb completa a la que solo le falta saber si es un programa de TV
             const tv = await tmdbTvType(id);
             cache[id] = { ...cache[id], d: { ...prev, ty: tv?.ty ?? null, tg: tv?.tg || [], ...(tv ? { mt: 'tv' } : {}) } };
           } else {
             const d = await enrich(id);
-            cache[id] = { t: Date.now(), v: ENRICH_V, d: d ? { src: 'tmdb', ...d } : null };
+            // se juntan el reparto nuevo y el que ya había: nunca se pierde nadie
+            let nd = d ? { src: 'tmdb', ...d } : prev || null;
+            if (d && prev) {
+              const have = new Set(nd.cast.map(p => norm(p.n)));
+              nd.cast = nd.cast.concat((prev.cast || []).filter(p => !have.has(norm(p.n))));
+              for (const k of ['dir', 'cre', 'co', 'la', 'po', 'ne', 'ty', 'tg']) if (!nd[k] || nd[k].length === 0) nd[k] = prev[k] ?? nd[k];
+            }
+            cache[id] = { t: Date.now(), v: ENRICH_V, d: nd };
           }
           changed++;
         }
@@ -479,12 +503,45 @@ export async function refresh(store, { budgetMs = 6000 } = {}) {
   if (changed) await store.set('enrich', { v: 1, items: cache });
   pending = pending.filter(id => needsFetch(cache[id], Date.now(), kindOf.get(id)));
 
-  const out = buildOutput(rows, cache, { pending: pending.length, error, source, syncing: sync.syncing, have: sync.have, imdbTotal: sync.total });
+  // reparto completo (ficheros oficiales de IMDb) y fotos de esas personas en TMDB
+  let credits = null;
+  try { credits = await updateCredits(store, rows.map(r => r.c), rows.filter(r => r.k === 'series').map(r => r.c)); }
+  catch (e) { credits = await store.get('credits'); console.log('Reparto de IMDb no disponible:', e.message); }
+  const photos = await personPhotos(store, rows, credits?.items || {});
+
+  const out = buildOutput(rows, cache, credits?.items || {}, photos, { pending: pending.length, error, source, syncing: sync.syncing, have: sync.have, imdbTotal: sync.total });
   await store.set('data', out);
   return { total: rows.length, pending: pending.length, syncing: sync.syncing, have: sync.have, imdbTotal: sync.total, source, error, ms: Date.now() - t0 };
 }
 
-function buildOutput(rows, cache, meta) {
+const norm = s => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const extra = JSON.parse(fs.readFileSync(new URL('./extra.json', import.meta.url), 'utf8'));
+
+async function personPhotos(store, rows, credits) {
+  const st = (await store.get('photos')) || { v: 1, items: {} };
+  if (!HAS_TMDB) return st.items;
+  const count = new Map(), recent = new Set();
+  const year = String(new Date().getFullYear());
+  for (const r of rows) for (const [nm] of [...(credits[r.c]?.c || []), ...(credits[r.c]?.d || [])]) {
+    count.set(nm, (count.get(nm) || 0) + 1);
+    if (r.d.startsWith(year)) recent.add(nm);
+  }
+  const todo = [...count.keys()].filter(nm => !(nm in st.items) && (recent.has(nm) || count.get(nm) >= 3)).slice(0, 3000);
+  let i = 0;
+  await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
+    while (i < todo.length) {
+      const nm = todo[i++];
+      try {
+        const f = await tmdb(`/find/${nm}`, { external_source: 'imdb_id' });
+        st.items[nm] = f?.person_results?.[0]?.profile_path || null;
+      } catch { i = todo.length; }
+    }
+  }));
+  if (todo.length) await store.set('photos', st);
+  return st.items;
+}
+
+function buildOutput(rows, cache, credits, photos, meta) {
   const people = {};
   const ref = p => {
     if (!people[p.id]) people[p.id] = [p.n, p.p, p.g];
@@ -502,6 +559,8 @@ function buildOutput(rows, cache, meta) {
     if (isTvProgram(R, E)) { excluded++; continue; }
     const o = { c: R.c, r: R.r, d: R.d, t: R.t, k: R.k, ir: R.ir, rt: R.rt, y: R.y, g: R.g, v: R.v, dn: R.dn };
     o.po = R.po || E?.po || null;
+    const h = viewings(R.d, R.h || [], extra.history?.[R.c] || []);
+    if (h.length) o.h = h;
     // minutos: en series completas, episodios × duración del episodio
     o.m = o.rt;
     const fullSeries = R.ty ? /^tv(Mini)?Series$/.test(R.ty) : /Serie|Miniserie|Series/.test(R.tt || '');
@@ -509,10 +568,27 @@ function buildOutput(rows, cache, meta) {
     if (fullSeries && ne > 1) { o.ne = ne; o.m = ne * (o.rt || E?.er || 0) || o.rt; }
     if (E) {
       o.co = E.co; o.la = E.la;
-      o.ca = (E.cast || []).slice(0, R.k === 'short' ? 30 : 15).map(ref);
+      o.ca = (E.cast || []).map(ref);
       const dirs = R.k === 'series' && E.cre?.length ? E.cre : (E.dir || []);
       o.di = dirs.map(ref);
       if (!o.dn.length) o.dn = dirs.map(p => p.n);
+    }
+    const X = credits[R.c];
+    const manual = extra.cast?.[R.c] || [];
+    if (X || manual.length) {
+      const ca = o.ca || [];
+      const have = new Set(ca.map(id => norm(people[id][0])));
+      for (const [id, n, g] of [...(X?.c || []), ...manual]) {
+        if (have.has(norm(n))) continue;
+        have.add(norm(n));
+        ca.push(ref({ id, n, p: photos[id] || null, g }));
+      }
+      o.ca = ca;
+      const dirs = X?.d || [];
+      // en series cuentan también quienes dirigen capítulos (una vez por serie)
+      if (R.k === 'series') o.dn = [...new Map([...o.dn, ...dirs.map(d => d[1])].map(n => [norm(n), n])).values()];
+      else if (!o.dn.length) o.dn = dirs.map(d => d[1]);
+      for (const [id, n] of dirs) if (o.dn.includes(n)) ref({ id, n, p: photos[id] || null, g: 0 });
     }
     titles.push(o);
   }
