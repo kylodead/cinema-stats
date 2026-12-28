@@ -18,7 +18,7 @@
   const periodEl = $('#period');
 
   let DB = null;
-  const state = { tab: 'month', month: null, year: null, gender: 'all', topKind: 'all', starSort: 'min', dirSort: 'min', starScope: 'cine', dirScope: 'cine', starMore: false, dirMore: false };
+  const state = { tab: 'month', month: null, year: null, gender: 'all', topKind: 'all', starSort: 'min', dirSort: 'min', starScope: 'all', dirScope: 'all', starMore: false, dirMore: false };
   let bounds = {};
 
   // ---------- utilidades ----------
@@ -418,7 +418,7 @@
   function imdbPersonUrl(p) {
     const id = p.id || null;
     if (id && /^nm\d+$/.test(id)) return `https://www.imdb.com/name/${id}/`;
-    return id ? `https://www.themoviedb.org/person/${encodeURIComponent(id)}`
+    return id && !id.startsWith('n:') ? `https://www.themoviedb.org/person/${encodeURIComponent(id)}`
       : `https://www.imdb.com/find/?q=${encodeURIComponent(p.name)}&s=nm`;
   }
   function openPerson(key) {

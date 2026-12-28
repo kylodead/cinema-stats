@@ -519,14 +519,17 @@ const extra = JSON.parse(fs.readFileSync(new URL('./extra.json', import.meta.url
 
 async function personPhotos(store, rows, credits) {
   const st = (await store.get('photos')) || { v: 1, items: {} };
-  if (!HAS_TMDB) return st.items;
+  st.g ||= {};
+  if (!HAS_TMDB) return st;
   const count = new Map(), recent = new Set();
   const year = String(new Date().getFullYear());
-  for (const r of rows) for (const [nm] of [...(credits[r.c]?.c || []), ...(credits[r.c]?.d || [])]) {
+  const noGender = new Set();
+  for (const r of rows) for (const [nm, , g] of [...(credits[r.c]?.c || []), ...(credits[r.c]?.d || []), ...(extra.cast?.[r.c] || [])]) {
+    if (!g) noGender.add(nm);
     count.set(nm, (count.get(nm) || 0) + 1);
     if (r.d.startsWith(year)) recent.add(nm);
   }
-  const todo = [...count.keys()].filter(nm => !(nm in st.items) && (recent.has(nm) || count.get(nm) >= 3)).slice(0, 3000);
+  const todo = [...count.keys()].filter(nm => (recent.has(nm) || count.get(nm) >= 3) && (!(nm in st.items) || (noGender.has(nm) && !(nm in st.g)))).slice(0, 3000);
   let i = 0;
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
     while (i < todo.length) {
@@ -534,11 +537,12 @@ async function personPhotos(store, rows, credits) {
       try {
         const f = await tmdb(`/find/${nm}`, { external_source: 'imdb_id' });
         st.items[nm] = f?.person_results?.[0]?.profile_path || null;
+        st.g[nm] = f?.person_results?.[0]?.gender || 0;
       } catch { i = todo.length; }
     }
   }));
   if (todo.length) await store.set('photos', st);
-  return st.items;
+  return st;
 }
 
 function buildOutput(rows, cache, credits, photos, meta) {
@@ -581,14 +585,17 @@ function buildOutput(rows, cache, credits, photos, meta) {
       for (const [id, n, g] of [...(X?.c || []), ...manual]) {
         if (have.has(norm(n))) continue;
         have.add(norm(n));
-        ca.push(ref({ id, n, p: photos[id] || null, g }));
+        ca.push(ref({ id, n, p: photos.items[id] || null, g: g || photos.g?.[id] || 0 }));
       }
       o.ca = ca;
       const dirs = X?.d || [];
       // en series cuentan también quienes dirigen capítulos (una vez por serie)
       if (R.k === 'series') o.dn = [...new Map([...o.dn, ...dirs.map(d => d[1])].map(n => [norm(n), n])).values()];
       else if (!o.dn.length) o.dn = dirs.map(d => d[1]);
-      for (const [id, n] of dirs) if (o.dn.includes(n)) ref({ id, n, p: photos[id] || null, g: 0 });
+      for (const [id, n] of dirs) if (o.dn.includes(n)) ref({ id, n, p: photos.items[id] || null, g: 0 });
+    }
+    if (R.k === 'music' && !o.ca?.length && R.t.includes(': ')) {
+      o.ca = R.t.split(': ')[0].split(/\s+(?:feat\.?|ft\.?)\s+/i).map(n => ref({ id: 'n:' + norm(n), n: n.trim(), p: null, g: 0 }));
     }
     titles.push(o);
   }
