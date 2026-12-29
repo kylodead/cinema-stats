@@ -418,7 +418,7 @@
   function imdbPersonUrl(p) {
     const id = p.id || null;
     if (id && /^nm\d+$/.test(id)) return `https://www.imdb.com/name/${id}/`;
-    return id && !id.startsWith('n:') ? `https://www.themoviedb.org/person/${encodeURIComponent(id)}`
+    return id && !String(id).startsWith('n:') ? `https://www.themoviedb.org/person/${encodeURIComponent(id)}`
       : `https://www.imdb.com/find/?q=${encodeURIComponent(p.name)}&s=nm`;
   }
   function openPerson(key) {
